@@ -14,10 +14,12 @@ import {
 
 interface SavePostButtonProps {
   postId: string;
+  onUnsave?: (postId: string) => void;
 }
 
 export function SavePostButton({
   postId,
+  onUnsave,
 }: SavePostButtonProps) {
   const { user } = useAuthSession();
 
@@ -99,6 +101,7 @@ export function SavePostButton({
 
         if (isMounted.current) {
           setSaved(false);
+          onUnsave?.(postId);
         }
       } else {
         await savePost(

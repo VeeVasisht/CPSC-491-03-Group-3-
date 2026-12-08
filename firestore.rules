@@ -184,6 +184,41 @@ service cloud.firestore {
 
 
     /*
+     * Saved posts
+     * Path: /users/{userId}/savedPosts/{postId}
+     *
+     * Saved posts are private to the authenticated owner.
+     */
+    match /users/{userId}/savedPosts/{postId} {
+
+      allow read: if isOwner(userId);
+
+      allow create, update: if
+        isOwner(userId)
+
+        && exists(
+          /databases/$(database)/documents/posts/$(postId)
+        )
+
+        && request.resource.data.keys().hasAll([
+          'postId', 'savedAt'
+        ])
+
+        && request.resource.data.keys().hasOnly([
+          'postId', 'savedAt'
+        ])
+
+        && request.resource.data.postId is string
+        && request.resource.data.postId == postId
+
+        && request.resource.data.savedAt is timestamp
+        && request.resource.data.savedAt == request.time;
+
+      allow delete: if isOwner(userId);
+    }
+
+
+    /*
      * Legacy itineraries: preserve read access to existing user records
      * for a later migration, but write new itineraries under trips.
      */
