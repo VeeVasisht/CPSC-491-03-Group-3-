@@ -52,3 +52,11 @@
 .recenter-button:hover {
     background: #f4f4f4;
 }
+.map-show-all {
+    margin-left: 0.5rem;
+    padding: 0.125rem 0.625rem;
+    border: 1px solid currentColor;
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
