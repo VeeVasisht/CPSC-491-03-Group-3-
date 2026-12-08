@@ -184,6 +184,33 @@ service cloud.firestore {
 
 
     /*
+     * Saved posts (SCRUM-181)
+     *   Path: /users/{uid}/savedPosts/{postId}
+     *   Fields: postId, savedAt
+     *   A user's saved list is private: only the owner may read or change it.
+     *   The document id must match postId, the post must exist, and savedAt
+     *   must be the server time. setDoc on an existing save is an update, so
+     *   re-saving is allowed under the same validation.
+     */
+    function validSavedPost(postId) {
+      return request.resource.data.keys().hasAll(['postId', 'savedAt'])
+        && request.resource.data.keys().hasOnly(['postId', 'savedAt'])
+        && request.resource.data.postId is string
+        && request.resource.data.postId == postId
+        && request.resource.data.savedAt is timestamp
+        && request.resource.data.savedAt == request.time
+        && exists(/databases/$(database)/documents/posts/$(postId));
+    }
+
+    match /users/{userId}/savedPosts/{postId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && validSavedPost(postId);
+      // Unsaving is always allowed for the owner, even if the post was deleted.
+      allow delete: if isOwner(userId);
+    }
+
+
+    /*
      * Legacy itineraries: preserve read access to existing user records
      * for a later migration, but write new itineraries under trips.
      */
