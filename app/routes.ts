@@ -11,6 +11,7 @@ export default [
   route("map", "routes/map.tsx"),
   route("locationFeed", "routes/locationFeed.tsx"),
   route("feed", "routes/feed.tsx"),
+  route("savedPosts", "routes/savedPosts.tsx"),
   route("itineraries", "routes/itineraries.tsx"),
   route("trips/:tripId/itineraries", "routes/itineraries.tsx", {
     id: "trip-itineraries",

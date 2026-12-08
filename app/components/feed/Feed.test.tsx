@@ -7,6 +7,10 @@ const mocks = vi.hoisted(() => ({
   getFirstFeedPage: vi.fn(),
   getNextFeedPage: vi.fn(),
   getAuthorNames: vi.fn(),
+
+  isPostSaved: vi.fn(),
+  savePost: vi.fn(),
+  unsavePost: vi.fn(),
 }));
 
 vi.mock("../../services/feedService", () => ({
@@ -17,6 +21,23 @@ vi.mock("../../services/feedService", () => ({
 vi.mock("../../services/authorService", () => ({
   getAuthorNames: mocks.getAuthorNames,
   UNKNOWN_AUTHOR: "Unknown traveler",
+}));
+
+const mockSession = vi.hoisted(() => ({
+  user: { uid: "test-user" },
+  status: "authenticated",
+  error: null,
+  retry: vi.fn(),
+}));
+
+vi.mock("../../session/AuthSessionContext", () => ({
+  useAuthSession: () => mockSession,
+}));
+
+vi.mock("../../services/savedPostService", () => ({
+  isPostSaved: mocks.isPostSaved,
+  savePost: mocks.savePost,
+  unsavePost: mocks.unsavePost,
 }));
 
 import { Feed } from "./Feed";
@@ -42,6 +63,10 @@ function isBefore(a: Element, b: Element): boolean {
 describe("Feed", () => {
   beforeEach(() => {
     mocks.getAuthorNames.mockResolvedValue(new Map());
+
+    mocks.isPostSaved.mockResolvedValue(false);
+    mocks.savePost.mockResolvedValue(undefined);
+    mocks.unsavePost.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -193,6 +218,35 @@ describe("Feed", () => {
     expect(screen.getByText("Post 1")).toBeTruthy();
     expect(isBefore(alert, screen.getAllByRole("article")[0])).toBe(true);
     expect(isBefore(screen.getByRole("button", { name: "Refresh" }), alert)).toBe(true);
+  });
+
+
+  it("renders a save button for each post in the feed", async () => {
+    const posts = [
+      makePost(1),
+      makePost(2),
+      makePost(3),
+    ];
+
+    mocks.getFirstFeedPage.mockResolvedValue({
+      posts,
+      nextCursor: null,
+    });
+
+    render(<Feed />);
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("button", { name: "Save" }),
+      ).toHaveLength(posts.length);
+    });
+
+    for (const post of posts) {
+      expect(mocks.isPostSaved).toHaveBeenCalledWith(
+        "test-user",
+        post.id,
+      );
+    }
   });
 
   describe("author names", () => {

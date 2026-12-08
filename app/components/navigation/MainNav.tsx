@@ -53,6 +53,13 @@ export function MainNav() {
           </Link>
 
           <Link
+            to="/savedPosts"
+            className="text-sm font-medium hover:underline"
+          >
+            Saved Posts
+          </Link>
+
+          <Link
             to="/itineraries"
             className="text-sm font-medium hover:underline"
           >
