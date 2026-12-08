@@ -1,4 +1,6 @@
 import type { Route } from "./+types/locationFeed";
+import { RequireAuth } from "~/components/auth/RequireAuth";
+import { MainNav } from "~/components/navigation/MainNav";
 import { LocationFeed } from "~/location_feed/LocationFeed";
 
 export function meta({}: Route.MetaArgs) {
@@ -9,5 +11,10 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export default function LocationFeedPage() {
-  return <LocationFeed />;
+  return (
+    <RequireAuth>
+      <MainNav />
+      <LocationFeed />
+    </RequireAuth>
+  );
 }

@@ -88,7 +88,98 @@ service cloud.firestore {
      * Posts
      *   Path: /posts/{postId}
      *   Fields: authorId, title, description, imageUrl, createdAt, updatedAt
+     *   Optional: location (geotag map or null), likeCount (counter)
      */
+
+    // location is optional everywhere; null means "no location".
+    function validPostLocation(data) {
+      return !data.keys().hasAny(['location'])
+        || data.location == null
+        || (data.location is map
+          && data.location.keys().hasAll(['name', 'latitude', 'longitude'])
+          && data.location.keys().hasOnly(['name', 'latitude', 'longitude'])
+          && data.location.name is string
+          && data.location.name.matches('.*\\S.*')
+          && data.location.name.size() <= 150
+          && data.location.latitude is number
+          && data.location.latitude >= -90
+          && data.location.latitude <= 90
+          && data.location.longitude is number
+          && data.location.longitude >= -180
+          && data.location.longitude <= 180);
+    }
+
+    function hasLikedPost(postId) {
+      return exists(
+        /databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)
+      );
+    }
+
+    // Author content edit: ownership and creation time stay fixed.
+    function postAuthorUpdate() {
+      return resource.data.authorId == request.auth.uid
+
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'title',
+            'description',
+            'imageUrl',
+            'updatedAt',
+            'location'
+          ])
+
+        && request.resource.data.authorId == resource.data.authorId
+        && request.resource.data.createdAt == resource.data.createdAt
+
+        && request.resource.data.title is string
+        && request.resource.data.title.matches('.*\\S.*')
+        && request.resource.data.title.size() <= 100
+
+        && request.resource.data.description is string
+        && request.resource.data.description.matches('.*\\S.*')
+        && request.resource.data.description.size() <= 2000
+
+        && request.resource.data.imageUrl is string
+        && request.resource.data.imageUrl.size() > 0
+        && request.resource.data.imageUrl.size() <= 2048
+        && request.resource.data.imageUrl.matches('https://[^\\s]+')
+
+        && validPostLocation(request.resource.data)
+
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Like counter: any signed-in user, but the step is gated on the
+    // pre-write state of their own like doc, so a count cannot move
+    // without a matching like. Posts start with no likeCount field.
+    // The 0-to-0 case is the service clamping an unlike at zero.
+    function postLikeCountUpdate(postId) {
+      return request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly(['likeCount', 'updatedAt'])
+
+        && request.resource.data.authorId == resource.data.authorId
+        && request.resource.data.createdAt == resource.data.createdAt
+
+        && request.resource.data.likeCount is int
+        && request.resource.data.likeCount >= 0
+
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.updatedAt == request.time
+
+        && (
+          (request.resource.data.likeCount
+              == resource.data.get('likeCount', 0) + 1
+            && !hasLikedPost(postId))
+          || ((request.resource.data.likeCount
+                == resource.data.get('likeCount', 0) - 1
+              || (resource.data.get('likeCount', 0) == 0
+                && request.resource.data.likeCount == 0))
+            && hasLikedPost(postId))
+        );
+    }
 
     match /posts/{postId} {
 
@@ -113,22 +204,27 @@ service cloud.firestore {
           'description',
           'imageUrl',
           'createdAt',
-          'updatedAt'
+          'updatedAt',
+          'location'
         ])
 
         && request.resource.data.authorId is string
         && request.resource.data.authorId == request.auth.uid
 
         && request.resource.data.title is string
-        && request.resource.data.title.size() > 0
+        && request.resource.data.title.matches('.*\\S.*')
         && request.resource.data.title.size() <= 100
 
         && request.resource.data.description is string
-        && request.resource.data.description.size() > 0
+        && request.resource.data.description.matches('.*\\S.*')
         && request.resource.data.description.size() <= 2000
 
         && request.resource.data.imageUrl is string
         && request.resource.data.imageUrl.size() > 0
+        && request.resource.data.imageUrl.size() <= 2048
+        && request.resource.data.imageUrl.matches('https://[^\\s]+')
+
+        && validPostLocation(request.resource.data)
 
         && request.resource.data.createdAt is timestamp
         && request.resource.data.createdAt == request.time
@@ -136,11 +232,10 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp
         && request.resource.data.updatedAt == request.time;
 
-      // Authors may edit post content, but cannot change ownership
-      // or the original creation timestamp.
+      // Two mutually exclusive paths: the author edits content, or any
+      // signed-in user moves the like counter by one.
       allow update: if
         isSignedIn()
-        && resource.data.authorId == request.auth.uid
 
         && request.resource.data.keys().hasOnly([
           'authorId',
@@ -148,38 +243,100 @@ service cloud.firestore {
           'description',
           'imageUrl',
           'createdAt',
-          'updatedAt'
+          'updatedAt',
+          'likeCount',
+          'location'
         ])
-        && request.resource.data.diff(resource.data)
-          .affectedKeys()
-          .hasOnly([
-            'title',
-            'description',
-            'imageUrl',
-            'updatedAt'
-          ])
 
-        && request.resource.data.authorId == resource.data.authorId
-        && request.resource.data.createdAt == resource.data.createdAt
-
-        && request.resource.data.title is string
-        && request.resource.data.title.size() > 0
-        && request.resource.data.title.size() <= 100
-
-        && request.resource.data.description is string
-        && request.resource.data.description.size() > 0
-        && request.resource.data.description.size() <= 2000
-
-        && request.resource.data.imageUrl is string
-        && request.resource.data.imageUrl.size() > 0
-
-        && request.resource.data.updatedAt is timestamp
-        && request.resource.data.updatedAt == request.time;
+        && (postAuthorUpdate() || postLikeCountUpdate(postId));
 
       // Only the post author may delete the post.
       allow delete: if
         isSignedIn()
         && resource.data.authorId == request.auth.uid;
+    }
+
+
+    /*
+     * Likes
+     *   Path: /posts/{postId}/likes/{userId}
+     *   Fields: userId, likedAt
+     *   (the document id is the liker's uid)
+     */
+    match /posts/{postId}/likes/{userId} {
+
+      allow read: if isSignedIn();
+
+      allow create: if
+        isOwner(userId)
+
+        && exists(
+          /databases/$(database)/documents/posts/$(postId)
+        )
+
+        && request.resource.data.keys().hasAll([
+          'userId', 'likedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'userId', 'likedAt'
+        ])
+
+        && request.resource.data.userId is string
+        && request.resource.data.userId == userId
+        && request.resource.data.userId == request.auth.uid
+
+        && request.resource.data.likedAt is timestamp
+        && request.resource.data.likedAt == request.time;
+
+      // A like is only ever set or deleted.
+      allow update: if false;
+
+      allow delete: if isOwner(userId);
+    }
+
+
+    /*
+     * Comments
+     *   Path: /posts/{postId}/comments/{commentId}
+     *   Fields: postId, userId, authorName, content, createdAt
+     */
+    match /posts/{postId}/comments/{commentId} {
+
+      allow read: if isSignedIn();
+
+      allow create: if
+        isSignedIn()
+
+        && request.resource.data.keys().hasAll([
+          'postId', 'userId', 'authorName', 'content', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'postId', 'userId', 'authorName', 'content', 'createdAt'
+        ])
+
+        && request.resource.data.postId is string
+        && request.resource.data.postId == postId
+
+        && request.resource.data.userId is string
+        && request.resource.data.userId == request.auth.uid
+
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() >= 1
+        && request.resource.data.authorName.size() <= 100
+
+        && request.resource.data.content is string
+        && request.resource.data.content.matches('.*\\S.*')
+        && request.resource.data.content.size() <= 500
+
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt == request.time;
+
+      // Comments are immutable once posted.
+      allow update: if false;
+
+      allow delete: if
+        isSignedIn()
+        && resource.data.userId == request.auth.uid;
     }
 
 
@@ -230,8 +387,8 @@ service cloud.firestore {
     // A nested itinerary inherits access rights from its parent trip.
     function ownsTrip(tripId) {
       return isSignedIn()
-        && exists(/databases/$(database)/documents/trips/$(tripId))
-        && get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid;
+        && ((exists(/databases/$(database)/documents/trips/$(tripId)))
+          && (get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid));
     }
 
     function validItinerary(data) {
