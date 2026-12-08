@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router";
 
 import { createPost } from "../firebase/posts";
 
@@ -8,6 +9,7 @@ const MAX_TITLE_LENGTH = 100;
 const MAX_DESCRIPTION_LENGTH = 2000;
 
 export default function CreatePost() {
+  const navigate = useNavigate();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [image, setImage] = useState<File | null>(null);
@@ -64,6 +66,7 @@ export default function CreatePost() {
       setDescription("");
       setImage(null);
       setSuccess("Post created successfully.");
+      navigate("/feed", { replace: true });
     } catch (error) {
       console.error("Failed to create post:", error);
 

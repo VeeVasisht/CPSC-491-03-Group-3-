@@ -1,3 +1,5 @@
+import { RequireAuth } from "~/components/auth/RequireAuth";
+import { MainNav } from "~/components/navigation/MainNav";
 import { BaseMap } from "~/map/Map";
 import type { Route } from "./+types/map";
 
@@ -9,5 +11,10 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export default function MapPage() {
-  return <BaseMap/>;
+  return (
+    <RequireAuth>
+      <MainNav />
+      <BaseMap />
+    </RequireAuth>
+  );
 }

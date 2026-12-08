@@ -36,6 +36,45 @@ jobs:
       - name: Run unit tests
         run: npx vitest run
 
+  integration:
+    name: Firestore Rules & Emulator Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # The Firestore emulator is a Java application.
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Cache Firebase emulator binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-15.37.0
+
+      - name: Install Dependencies
+        run: npm ci
+
+      # A "demo-" project ID guarantees the emulators never reach a real
+      # Firebase project, and needs no credentials or repository secrets.
+      - name: Run integration tests against the emulators
+        run: >-
+          npx -y firebase-tools@15.37.0 emulators:exec
+          --project demo-wetravel
+          --only auth,firestore
+          "npx vitest run --config vitest.integration.config.ts"
+
   audit:
     name: Dependency Audit (CC7.1)
     runs-on: ubuntu-latest
