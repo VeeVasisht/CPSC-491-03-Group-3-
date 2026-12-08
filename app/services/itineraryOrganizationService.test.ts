@@ -1,4 +1,3 @@
-
 import {
   beforeEach,
   describe,
@@ -121,5 +120,139 @@ describe("itinerary Firestore service", () => {
         "missing",
       ),
     ).toBeNull();
+  });
+
+  it("persists destination names, coordinates, and ordering", async () => {
+    firestore.setDoc.mockResolvedValue(undefined);
+
+    await saveOrganizedItinerary("user-1", {
+      id: "trip-1",
+      title: "Japan Spring Trip",
+      destinations: [
+        {
+          id: "tokyo",
+          location: {
+            name: " Tokyo ",
+            latitude: 35.6595,
+            longitude: 139.7005,
+          },
+          postId: null,
+        },
+        {
+          id: "kyoto",
+          location: {
+            name: "Kyoto",
+            latitude: 35.0116,
+            longitude: 135.7681,
+          },
+          postId: "post-2",
+        },
+      ],
+    });
+
+    expect(firestore.setDoc).toHaveBeenCalledWith(
+      "TEST_DB/users/user-1/organizedItineraries/trip-1",
+      {
+        title: "Japan Spring Trip",
+        destinations: [
+          {
+            id: "tokyo",
+            location: {
+              name: "Tokyo",
+              latitude: 35.6595,
+              longitude: 139.7005,
+            },
+            postId: null,
+          },
+          {
+            id: "kyoto",
+            location: {
+              name: "Kyoto",
+              latitude: 35.0116,
+              longitude: 135.7681,
+            },
+            postId: "post-2",
+          },
+        ],
+        updatedAt: "SERVER_TIMESTAMP",
+      },
+    );
+  });
+
+  it("reloads a saved itinerary with destination order preserved", async () => {
+    firestore.getDoc.mockResolvedValue({
+      exists: () => true,
+      id: "trip-1",
+      data: () => ({
+        title: "Japan Spring Trip",
+        destinations: [
+          {
+            id: "kyoto",
+            location: {
+              name: "Kyoto",
+              latitude: 35.0116,
+              longitude: 135.7681,
+            },
+            postId: null,
+          },
+          {
+            id: "tokyo",
+            location: {
+              name: "Tokyo",
+              latitude: 35.6595,
+              longitude: 139.7005,
+            },
+            postId: null,
+          },
+        ],
+      }),
+    });
+
+    const result = await getOrganizedItinerary(
+      "user-1",
+      "trip-1",
+    );
+
+    expect(
+      result?.destinations.map(
+        (destination) => destination.id,
+      ),
+    ).toEqual(["kyoto", "tokyo"]);
+
+    expect(result?.destinations[0].location).toEqual({
+      name: "Kyoto",
+      latitude: 35.0116,
+      longitude: 135.7681,
+    });
+
+    expect(result?.destinations[1].location).toEqual({
+      name: "Tokyo",
+      latitude: 35.6595,
+      longitude: 139.7005,
+    });
+  });
+
+  it("rejects invalid destination data before saving", async () => {
+    await expect(
+      saveOrganizedItinerary("user-1", {
+        id: "trip-1",
+        title: "Invalid Trip",
+        destinations: [
+          {
+            id: "bad-destination",
+            location: {
+              name: "Invalid",
+              latitude: 123,
+              longitude: 456,
+            },
+            postId: null,
+          },
+        ],
+      }),
+    ).rejects.toThrow(
+      "A valid destination location is required.",
+    );
+
+    expect(firestore.setDoc).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,3 @@
-
 import { describe, expect, it } from "vitest";
 
 import {
@@ -27,6 +26,16 @@ const b: ItineraryDestination = {
     longitude: 2.35,
   },
   postId: "post-1",
+};
+
+const c: ItineraryDestination = {
+  id: "c",
+  location: {
+    name: "Tokyo",
+    latitude: 35.6595,
+    longitude: 139.7005,
+  },
+  postId: null,
 };
 
 describe("itinerary organization", () => {
@@ -62,6 +71,14 @@ describe("itinerary organization", () => {
         (item) => item.id,
       ),
     ).toEqual(["b"]);
+  });
+
+  it("removes a middle destination and preserves remaining order", () => {
+    expect(
+      removeDestination([a, b, c], "b").map(
+        (item) => item.id,
+      ),
+    ).toEqual(["a", "c"]);
   });
 
   it("rejects duplicate IDs", () => {
