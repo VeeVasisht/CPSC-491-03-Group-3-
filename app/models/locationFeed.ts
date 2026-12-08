@@ -90,3 +90,91 @@ export function filterPostsByLocation(
     return true;
   });
 }
+/** Default search radius used when the Map hands a point to the Location Feed. */
+export const DEFAULT_NEARBY_RADIUS_KM = 50;
+export const MAX_NEARBY_RADIUS_KM = 500;
+const MAX_REGION_LENGTH = 100;
+
+/** A Location Feed search, as carried in the page URL. */
+export type LocationFeedSearch =
+  | { kind: "region"; regionName: string }
+  | {
+      kind: "nearby";
+      latitude: number;
+      longitude: number;
+      radiusKm: number;
+      label: string;
+    };
+
+function parseNumber(value: string | null): number | null {
+  if (value === null || value.trim() === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Reads a Location Feed search from URL parameters.
+ * - `?region=Japan` searches by region name.
+ * - `?lat=..&lng=..[&radiusKm=..][&name=..]` searches near a point (from the Map).
+ * Returns null when there is no search or the parameters are invalid, so a
+ * malformed link shows the empty search page instead of wrong results.
+ */
+export function parseLocationFeedSearch(
+  params: URLSearchParams,
+): LocationFeedSearch | null {
+  const latitude = parseNumber(params.get("lat"));
+  const longitude = parseNumber(params.get("lng"));
+
+  if (params.has("lat") || params.has("lng")) {
+    if (
+      latitude === null ||
+      longitude === null ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      return null;
+    }
+
+    const radiusParam = parseNumber(params.get("radiusKm"));
+    const radiusKm =
+      radiusParam !== null && radiusParam > 0 && radiusParam <= MAX_NEARBY_RADIUS_KM
+        ? radiusParam
+        : DEFAULT_NEARBY_RADIUS_KM;
+
+    const label =
+      params.get("name")?.trim().slice(0, MAX_REGION_LENGTH) ||
+      `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+
+    return { kind: "nearby", latitude, longitude, radiusKm, label };
+  }
+
+  const regionName = params.get("region")?.trim().slice(0, MAX_REGION_LENGTH) ?? "";
+  return regionName ? { kind: "region", regionName } : null;
+}
+
+/** Converts a URL search into the filter understood by filterPostsByLocation. */
+export function toLocationFeedFilter(search: LocationFeedSearch): LocationFeedFilter {
+  return search.kind === "region"
+    ? { regionName: search.regionName }
+    : {
+        latitude: search.latitude,
+        longitude: search.longitude,
+        radiusKm: search.radiusKm,
+      };
+}
+
+/** Builds the Location Feed link for posts near a point, used by Map markers. */
+export function buildNearbyLocationFeedUrl(
+  location: Geotag,
+  radiusKm: number = DEFAULT_NEARBY_RADIUS_KM,
+): string {
+  const params = new URLSearchParams({
+    lat: String(location.latitude),
+    lng: String(location.longitude),
+    radiusKm: String(radiusKm),
+    name: location.name,
+  });
+  return `/locationFeed?${params.toString()}`;
+}

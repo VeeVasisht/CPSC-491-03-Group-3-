@@ -7,16 +7,55 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
+import { MemoryRouter } from "react-router";
 
-import { BaseMap } from "./Map";
+import type { LocationFeedPost } from "../models/locationFeed";
 
-const { mockSetView, mockMap } = vi.hoisted(() => {
+const { mockGetLocationFeed } = vi.hoisted(() => ({
+  mockGetLocationFeed: vi.fn(),
+}));
+
+vi.mock("../services/locationFeedService", () => ({
+  getLocationFeed: mockGetLocationFeed,
+}));
+
+import { BaseMap, parseMapTarget } from "./Map";
+
+function renderMap(url = "/map") {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <BaseMap />
+    </MemoryRouter>,
+  );
+}
+
+function makePost(
+  id: string,
+  name: string,
+  latitude: number,
+  longitude: number,
+): LocationFeedPost {
+  return {
+    id,
+    authorId: "author-1",
+    title: `Post ${id}`,
+    description: "",
+    imageUrl: "",
+    location: { name, latitude, longitude },
+    createdAt: 1,
+  };
+}
+
+const { mockSetView, mockFitBounds, mockMap } = vi.hoisted(() => {
   const mockSetView = vi.fn();
+  const mockFitBounds = vi.fn();
 
   return {
     mockSetView,
+    mockFitBounds,
     mockMap: {
       setView: mockSetView,
+      fitBounds: mockFitBounds,
     },
   };
 });
@@ -42,15 +81,18 @@ vi.mock("react-leaflet", () => ({
 
   TileLayer: () => <div data-testid="tile-layer" />,
 
+  // Each marker kind sets pathOptions.className, which doubles as its test id.
   CircleMarker: ({
     children,
     center,
+    pathOptions,
   }: {
     children: React.ReactNode;
     center: [number, number];
+    pathOptions?: { className?: string };
   }) => (
     <div
-      data-testid="user-location-marker"
+      data-testid={pathOptions?.className ?? "circle-marker"}
       data-center={JSON.stringify(center)}
     >
       {children}
@@ -127,6 +169,8 @@ describe("BaseMap", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
+    mockGetLocationFeed.mockResolvedValue([]);
+
     getCurrentPositionMock = vi.fn();
 
     Object.defineProperty(navigator, "geolocation", {
@@ -142,7 +186,7 @@ describe("BaseMap", () => {
   });
 
   it("renders the base map using the default center", () => {
-    render(<BaseMap />);
+    renderMap();
 
     const map = screen.getByTestId("map-container");
 
@@ -158,7 +202,7 @@ describe("BaseMap", () => {
   });
 
   it("requests the user's current location", () => {
-    render(<BaseMap />);
+    renderMap();
 
     expect(getCurrentPositionMock).toHaveBeenCalledOnce();
   });
@@ -180,7 +224,7 @@ describe("BaseMap", () => {
       },
     });
 
-    render(<BaseMap />);
+    renderMap();
 
     await waitFor(() => {
       expect(mockSetView).toHaveBeenCalledWith([33.8883, -118.309], 14);
@@ -202,7 +246,7 @@ describe("BaseMap", () => {
       },
     });
 
-    render(<BaseMap />);
+    renderMap();
 
     const marker = await screen.findByTestId("user-location-marker");
 
@@ -229,7 +273,7 @@ describe("BaseMap", () => {
       },
     });
 
-    render(<BaseMap />);
+    renderMap();
 
     await waitFor(() => {
       expect(consoleWarn).toHaveBeenCalledWith(
@@ -258,7 +302,7 @@ describe("BaseMap", () => {
       },
     });
 
-    render(<BaseMap />);
+    renderMap();
 
     const recenterButton = await screen.findByRole("button", {
       name: "Recenter map on my location",
@@ -273,5 +317,143 @@ describe("BaseMap", () => {
     expect(mockSetView).toHaveBeenCalledOnce();
 
     expect(mockSetView).toHaveBeenCalledWith([33.8883, -118.309], 14);
+  });
+
+  it("shows a marker for each geotagged post with a link to nearby posts", async () => {
+    mockGetLocationFeed.mockResolvedValue([
+      makePost("kyoto", "Kyoto, Japan", 35.0116, 135.7681),
+      makePost("lisbon", "Lisbon, Portugal", 38.7223, -9.1393),
+    ]);
+
+    renderMap();
+
+    const markers = await screen.findAllByTestId("post-marker");
+    expect(markers).toHaveLength(2);
+    expect(markers[0]).toHaveAttribute(
+      "data-center",
+      JSON.stringify([35.0116, 135.7681]),
+    );
+    expect(mockGetLocationFeed).toHaveBeenCalledWith({});
+    expect(screen.getByText("2 posts on the map")).toBeInTheDocument();
+
+    const links = screen.getAllByRole("link", { name: "View posts near here" });
+    expect(links[0]).toHaveAttribute(
+      "href",
+      "/locationFeed?lat=35.0116&lng=135.7681&radiusKm=50&name=Kyoto%2C+Japan",
+    );
+  });
+
+  it("fits the map to every post when Show all posts is clicked", async () => {
+    mockGetLocationFeed.mockResolvedValue([
+      makePost("kyoto", "Kyoto, Japan", 35.0116, 135.7681),
+      makePost("lisbon", "Lisbon, Portugal", 38.7223, -9.1393),
+    ]);
+
+    renderMap();
+
+    const button = await screen.findByRole("button", { name: "Show all posts" });
+    expect(mockFitBounds).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+
+    expect(mockFitBounds).toHaveBeenCalledWith(
+      [
+        [35.0116, 135.7681],
+        [38.7223, -9.1393],
+      ],
+      { padding: [40, 40], maxZoom: 12 },
+    );
+  });
+
+  it("hides Show all posts when there are no posts", async () => {
+    renderMap();
+
+    expect(await screen.findByText("0 posts on the map")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show all posts" })).not.toBeInTheDocument();
+  });
+
+  it("shows an error with Retry when posts cannot be loaded", async () => {
+    mockGetLocationFeed
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([makePost("kyoto", "Kyoto, Japan", 35.0116, 135.7681)]);
+
+    renderMap();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Unable to load posts on the map.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("1 post on the map")).toBeInTheDocument();
+    expect(mockGetLocationFeed).toHaveBeenCalledTimes(2);
+  });
+
+  it("links to the region search on the Location Feed", () => {
+    renderMap();
+
+    expect(
+      screen.getByRole("link", { name: "search by city or region" }),
+    ).toHaveAttribute("href", "/locationFeed");
+  });
+
+  it("centers on the location sent by a View on map link and marks it", async () => {
+    renderMap("/map?lat=35.0116&lng=135.7681&name=Kyoto%2C+Japan");
+
+    expect(screen.getByTestId("map-container")).toHaveAttribute(
+      "data-center",
+      JSON.stringify([35.0116, 135.7681]),
+    );
+    expect(screen.getByTestId("map-container")).toHaveAttribute("data-zoom", "12");
+
+    const target = screen.getByTestId("target-marker");
+    expect(target).toHaveTextContent("Kyoto, Japan");
+    expect(mockSetView).toHaveBeenCalledWith([35.0116, 135.7681], 12);
+  });
+
+  it("keeps the requested location in view when the user's location arrives", async () => {
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((success) => {
+          success({ coords: { latitude: 33.8883, longitude: -118.309 } });
+        }),
+      },
+    });
+
+    renderMap("/map?lat=35.0116&lng=135.7681&name=Kyoto");
+
+    await screen.findByTestId("user-location-marker");
+    expect(mockSetView).not.toHaveBeenCalledWith([33.8883, -118.309], 14);
+  });
+
+  it("ignores invalid coordinates and uses the default view", () => {
+    renderMap("/map?lat=123&lng=456&name=Nowhere");
+
+    expect(screen.getByTestId("map-container")).toHaveAttribute(
+      "data-center",
+      JSON.stringify([34.0522, -118.2437]),
+    );
+    expect(screen.queryByTestId("target-marker")).not.toBeInTheDocument();
+  });
+});
+
+describe("parseMapTarget", () => {
+  it("returns null without coordinates", () => {
+    expect(parseMapTarget(new URLSearchParams(""))).toBeNull();
+    expect(parseMapTarget(new URLSearchParams("lat=35"))).toBeNull();
+    expect(parseMapTarget(new URLSearchParams("lat=&lng="))).toBeNull();
+  });
+
+  it("rejects out-of-range or non-numeric coordinates", () => {
+    expect(parseMapTarget(new URLSearchParams("lat=91&lng=0"))).toBeNull();
+    expect(parseMapTarget(new URLSearchParams("lat=abc&lng=0"))).toBeNull();
+  });
+
+  it("uses a default name when none is given", () => {
+    expect(parseMapTarget(new URLSearchParams("lat=10&lng=20"))).toEqual({
+      name: "Selected location",
+      latitude: 10,
+      longitude: 20,
+    });
   });
 });
